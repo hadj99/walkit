@@ -16,7 +16,7 @@ import com.example.data.remote.RouteLocation
 import com.example.data.remote.RouteWaypoint
 import com.example.data.remote.RoutesApiService
 import com.example.data.repository.MapsGroundingRepository
-import com.example.data.repository.StrideRepository
+import com.example.data.repository.StrideStore
 import com.example.util.StepCalculator
 import com.google.android.gms.maps.model.LatLng
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -85,7 +85,7 @@ data class PlannerUiState(
 }
 
 class StrideViewModel(
-    private val repository: StrideRepository,
+    private val repository: StrideStore,
     private val groundingRepository: MapsGroundingRepository,
     private val routesApiService: RoutesApiService,
     private val currentUserId: String
@@ -387,6 +387,13 @@ class StrideViewModel(
 
     fun discoverGroundedDestinations() {
         val state = _plannerState.value
+        if (!BuildConfig.FIREBASE_CONFIGURED) {
+            _groundingState.value = GroundingUiState.Error(
+                "Destination suggestions need the app's Firebase + Gemini configuration. " +
+                    "Tap the map to plan a route instead."
+            )
+            return
+        }
         viewModelScope.launch {
             _groundingState.value = GroundingUiState.Loading
             try {

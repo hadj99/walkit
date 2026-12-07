@@ -27,7 +27,7 @@ import kotlinx.coroutines.tasks.await
 class StrideRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : StrideStore {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -52,7 +52,7 @@ class StrideRepository(
         }
     }
 
-    fun observeProfile(userId: String): Flow<UserStrideProfile?> = flow {
+    override fun observeProfile(userId: String): Flow<UserStrideProfile?> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid"
         emitAll(
@@ -75,7 +75,7 @@ class StrideRepository(
         )
     }
 
-    suspend fun upsertProfile(
+    override suspend fun upsertProfile(
         userId: String,
         dailyStepGoal: Long,
         strideLengthCm: Double,
@@ -127,7 +127,7 @@ class StrideRepository(
         }
     }
 
-    fun observeDailyProgress(userId: String): Flow<List<DailyProgress>> = flow {
+    override fun observeDailyProgress(userId: String): Flow<List<DailyProgress>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/dailyProgress"
         emitAll(
@@ -147,13 +147,13 @@ class StrideRepository(
         )
     }
 
-    suspend fun logDailySteps(
+    override suspend fun logDailySteps(
         userId: String,
         dateKey: String,
         steps: Long,
         goalSteps: Long,
         strideLengthCm: Double,
-        note: String? = null
+        note: String?
     ): Result<Unit> {
         val path = "users/$userId/dailyProgress/$dateKey"
         return try {
@@ -215,7 +215,7 @@ class StrideRepository(
         }
     }
 
-    fun observeSavedRoutes(userId: String): Flow<List<SavedWalkRoute>> = flow {
+    override fun observeSavedRoutes(userId: String): Flow<List<SavedWalkRoute>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/walkRoutes"
         emitAll(
@@ -235,7 +235,7 @@ class StrideRepository(
         )
     }
 
-    suspend fun saveWalkRoute(userId: String, route: SavedWalkRoute): Result<Unit> {
+    override suspend fun saveWalkRoute(userId: String, route: SavedWalkRoute): Result<Unit> {
         var path = "users/$userId/walkRoutes"
         return try {
             val uid = requireUserId(userId)
@@ -278,7 +278,7 @@ class StrideRepository(
         }
     }
 
-    suspend fun toggleRouteCompleted(userId: String, routeId: String, completed: Boolean): Result<Unit> {
+    override suspend fun toggleRouteCompleted(userId: String, routeId: String, completed: Boolean): Result<Unit> {
         val path = "users/$userId/walkRoutes/$routeId"
         return try {
             val uid = requireUserId(userId)
@@ -300,7 +300,7 @@ class StrideRepository(
         }
     }
 
-    suspend fun deleteWalkRoute(userId: String, routeId: String): Result<Unit> {
+    override suspend fun deleteWalkRoute(userId: String, routeId: String): Result<Unit> {
         val path = "users/$userId/walkRoutes/$routeId"
         return try {
             val uid = requireUserId(userId)

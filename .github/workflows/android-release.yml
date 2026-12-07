@@ -1,0 +1,207 @@
+name: Build StrideMap APK
+
+# Builds an installable Android APK.
+# - Every push builds the APK and uploads it as a workflow artifact.
+# - A GitHub Release (with a direct download link) is published automatically
+#   for pushes to main and for manual runs.
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish the APK as a GitHub Release'
+        type: boolean
+        default: true
+      version_name:
+        description: 'Version name for the release (e.g. 1.0)'
+        required: false
+        default: '1.0'
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Android SDK diagnostics
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}" 2>/dev/null || true
+          echo "--- platforms"
+          ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms" 2>/dev/null || true
+          echo "--- build-tools"
+          ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" 2>/dev/null || true
+          which sdkmanager adb gradle || true
+
+      - name: Install missing SDK packages
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SM="$(command -v sdkmanager || true)"
+          fi
+          echo "sdkmanager: $SM"
+          if [ -n "$SM" ]; then
+            yes | "$SM" --licenses > /dev/null 2>&1 || true
+            "$SM" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" 2>&1 | tail -20 || true
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Create Google Maps key env
+        # Builds succeed without a key (map tiles / street routes fall back to
+        # straight-line estimates). Add MAPS_API_KEY as a repo secret to enable them.
+        env:
+          MAPS_KEY: ${{ secrets.MAPS_API_KEY }}
+        run: |
+          printf 'MAPS_API_KEY=%s\n' "${MAPS_KEY:-YOUR_GOOGLE_MAPS_API_KEY}" > .env
+          cat .env
+
+      - name: Prepare Gradle wrapper
+        run: |
+          if [ ! -f gradlew ]; then
+            gradle wrapper --gradle-version 9.3.1 --distribution-type bin || true
+          fi
+          if [ -f gradlew ]; then chmod +x gradlew; fi
+
+      - name: Generate signing keystores
+        run: |
+          set -o pipefail
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android -keypass android \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=StrideMap Debug,O=StrideMap,C=US" 2>&1 | tail -5
+          fi
+          if [ ! -f my-upload-key.jks ]; then
+            keytool -genkeypair -v \
+              -keystore my-upload-key.jks \
+              -storepass stridemap -keypass stridemap \
+              -alias upload \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=StrideMap,O=StrideMap,C=US" 2>&1 | tail -5
+          fi
+
+      - name: Build release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: stridemap
+          KEY_PASSWORD: stridemap
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          set -o pipefail
+          GRADLE_CMD="./gradlew"
+          [ -x "$GRADLE_CMD" ] || GRADLE_CMD="gradle"
+          $GRADLE_CMD :app:assembleRelease --stacktrace --no-daemon --console=plain 2>&1 | tee build.log
+
+      - name: Report build failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "### StrideMap APK build failed"
+            echo "Run: ${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}"
+            echo '```'
+            grep -iE "e: |error:|FAILURE|What went wrong|Caused by|> Task .* FAILED" build.log 2>/dev/null | head -120 || true
+            echo '```'
+          } > /tmp/report.md
+          gh api -X POST "repos/${REPO}/commits/${SHA}/comments" -f body="$(cat /tmp/report.md)" || true
+          tail -200 build.log 2>/dev/null || true
+
+      - name: Rename APK
+        if: success()
+        run: |
+          mkdir -p out
+          APK=$(find app/build/outputs/apk -name "*.apk" | head -1)
+          cp "$APK" out/stride-map.apk
+          ls -lh out/
+
+      - name: Verify APK
+        if: success()
+        run: |
+          BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | tail -1)
+          {
+            echo "### APK verification"
+            echo '```'
+            "$BT/aapt2" dump badging out/stride-map.apk 2>/dev/null \
+              | grep -E "^package:|^sdkVersion|^targetSdkVersion|^application-label:|^launchable-activity" || true
+            unzip -l out/stride-map.apk | grep -E "classes.*\\.dex|AndroidManifest.xml" | awk '{print $4}'
+            "$BT/apksigner" verify --print-certs out/stride-map.apk 2>/dev/null \
+              | grep -E "Signer #1 certificate DN|SHA-256" | head -2 || true
+            echo '```'
+          } | tee verify.md
+
+      - name: Generate release notes
+        if: success()
+        run: |
+          {
+            echo "Installable **StrideMap** APK for Android 7.0+ (minSdk 24)."
+            echo
+            echo "**Install on your phone**"
+            echo
+            echo "1. Download \`stride-map.apk\` below on your Android phone."
+            echo "2. Open it from Downloads / your browser notification."
+            echo "3. Allow \"Install unknown apps\" for your browser or file manager if asked."
+            echo "4. Tap Install, then launch **StrideMap**."
+            echo
+            echo "This build has no Firebase project attached, so it runs in offline"
+            echo "guest mode: step goals, route planning, daily logs, saved routes and"
+            echo "charts are stored on the device. Street-level Google map tiles and"
+            echo "AI destination suggestions need a Maps API key / Firebase config."
+            echo
+            cat verify.md
+          } > out/release-notes.md
+
+      - name: Upload APK artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stride-map-apk
+          path: out/stride-map.apk
+          retention-days: 14
+
+      - name: Determine version
+        if: success()
+        id: ver
+        run: echo "name=${{ inputs.version_name || '1.0' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        if: success() && (github.event_name == 'push' || inputs.publish_release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.name }}-b${{ github.run_number }}
+          name: StrideMap v${{ steps.ver.outputs.name }} (build ${{ github.run_number }})
+          body_path: out/release-notes.md
+          files: out/stride-map.apk
+          fail_on_unmatched_files: true
