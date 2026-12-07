@@ -63,6 +63,15 @@ android {
     compose = true
     buildConfig = true
   }
+
+  // Optional Google OAuth *web* client ID for Google Sign-In. When the project has
+  // google-services.json this is unused (the generated default_web_client_id wins).
+  val googleWebClientId = (project.findProperty("GOOGLE_WEB_CLIENT_ID") as String?)
+    ?: System.getenv("GOOGLE_WEB_CLIENT_ID")
+    ?: ""
+  defaultConfig {
+    buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false

@@ -60,6 +60,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.BuildConfig
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -76,6 +77,25 @@ import kotlinx.coroutines.withContext
 
 private const val AUTH_TAG = "Auth"
 
+/**
+ * Resolves the Google OAuth web client ID.
+ *
+ * When a `google-services.json` is part of the build, the plugin generates the
+ * `default_web_client_id` string resource. Without it (e.g. a local/CI build for
+ * side-loading), we fall back to the `GOOGLE_WEB_CLIENT_ID` BuildConfig value.
+ */
+private fun resolveWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    val fromResources = if (resId != 0) context.getString(resId) else null
+    val candidate = fromResources?.takeIf { it.isNotBlank() }
+        ?: BuildConfig.GOOGLE_WEB_CLIENT_ID.takeIf { it.isNotBlank() }
+    return candidate
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -87,9 +107,7 @@ fun attemptAutoSignIn(
         onAuthSuccess()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -126,10 +144,11 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+    val clientId = resolveWebClientId(context) ?: run {
+        onAuthError(
+            "Google Sign-In is not configured for this build. " +
+                "Add the app's google-services.json (or set GOOGLE_WEB_CLIENT_ID) and rebuild."
+        )
         return
     }
     val activity = context as? Activity
