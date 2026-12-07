@@ -79,12 +79,8 @@ jobs:
         # straight-line estimates). Add MAPS_API_KEY as a repo secret to enable them.
         env:
           MAPS_KEY: ${{ secrets.MAPS_API_KEY }}
-          WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
-          {
-            printf 'MAPS_API_KEY=%s\n' "${MAPS_KEY:-YOUR_GOOGLE_MAPS_API_KEY}"
-            printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "${WEB_CLIENT_ID:-}"
-          } > .env
+          printf 'MAPS_API_KEY=%s\n' "${MAPS_KEY:-YOUR_GOOGLE_MAPS_API_KEY}" > .env
           cat .env
 
       - name: Prepare Gradle wrapper
@@ -119,6 +115,7 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: stridemap
           KEY_PASSWORD: stridemap
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           set -o pipefail
           GRADLE_CMD="./gradlew"
