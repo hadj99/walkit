@@ -9,6 +9,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.cos
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -342,7 +349,23 @@ private fun MapCanvasSection(
     val routeColor = MaterialTheme.colorScheme.primary
     val activeRoute = plannerState.activeRoute
 
+    // Without a Maps API key the GoogleMap surface would render blank grey. Use a
+    // self-contained reach canvas (radar rings + origin/destination markers) instead,
+    // so tapping still plans routes in standalone builds.
+    val mapAvailable = plannerState.isMapsKeyConfigured
+
     Box(modifier = modifier) {
+        if (!mapAvailable) {
+            RoutingFallbackCanvas(
+                plannerState = plannerState,
+                hasLocationPermission = hasLocationPermission,
+                onMapClick = onMapClick,
+                onMapLongClick = onMapLongClick,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("fallback_map_canvas")
+            )
+        } else {
         GoogleMap(
             modifier = Modifier
                 .fillMaxSize()
@@ -388,6 +411,7 @@ private fun MapCanvasSection(
                     width = 12f
                 )
             }
+        }
         }
 
         // Top Floating Telemetry HUD
@@ -552,6 +576,156 @@ private fun MapCanvasSection(
                 }
             }
         }
+    }
+}
+
+/**
+ * Keyless, fully-offline stand-in for the Google map: draws the step-reach rings and the
+ * active route in a local metric projection. Taps/double-taps map to real lat/lng using a
+ * simple equirectangular projection around the planner origin.
+ */
+@Composable
+private fun RoutingFallbackCanvas(
+    plannerState: PlannerUiState,
+    hasLocationPermission: Boolean,
+    onMapClick: (LatLng) -> Unit,
+    onMapLongClick: (LatLng) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val origin = plannerState.origin
+    val route = plannerState.activeRoute
+    val primaryColor = MaterialTheme.colorScheme.secondary
+    val routeColor = MaterialTheme.colorScheme.primary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    // Visible half-extent in metres, padded around the reach radius.
+    val halfExtent = maxOf(plannerState.mapReachRadiusMeters * 1.35, 300.0)
+    val metersPerDegLat = 111_320.0
+    val metersPerDegLng = 111_320.0 * cos(Math.toRadians(origin.latitude)).coerceAtLeast(0.2)
+
+    var canvasSize by remember { mutableStateOf(Size.Zero) }
+
+    fun screenToLatLng(offset: Offset): LatLng {
+        if (canvasSize == Size.Zero) return origin
+        val scaleX = (2 * halfExtent) / canvasSize.width
+        val scaleY = (2 * halfExtent) / canvasSize.height
+        val dxMeters = (offset.x - canvasSize.width / 2f) * scaleX
+        val dyMeters = (canvasSize.height / 2f - offset.y) * scaleY
+        return LatLng(
+            origin.latitude + dyMeters / metersPerDegLat,
+            origin.longitude + dxMeters / metersPerDegLng
+        )
+    }
+
+    fun latLngToOffset(point: LatLng): Offset {
+        if (canvasSize == Size.Zero) return Offset.Zero
+        val dxMeters = (point.longitude - origin.longitude) * metersPerDegLng
+        val dyMeters = (point.latitude - origin.latitude) * metersPerDegLat
+        return Offset(
+            (canvasSize.width / 2f + dxMeters / (2 * halfExtent) * canvasSize.width).toFloat(),
+            (canvasSize.height / 2f - dyMeters / (2 * halfExtent) * canvasSize.height).toFloat()
+        )
+    }
+
+    BoxWithConstraints(modifier = modifier) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(plannerState.origin) {
+                    detectTapGestures(
+                        onTap = { offset -> onMapClick(screenToLatLng(offset)) },
+                        onLongPress = { offset -> onMapLongClick(screenToLatLng(offset)) }
+                    )
+                }
+        ) {
+            canvasSize = size
+            drawRect(color = surfaceColor)
+
+            // Metric grid every 100 m.
+            val gridStepPx = (100.0 / (2 * halfExtent) * size.width).toFloat()
+            if (gridStepPx > 18f) {
+                var x = size.width / 2f % gridStepPx
+                while (x <= size.width) {
+                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f)
+                    x += gridStepPx
+                }
+                var y = size.height / 2f % gridStepPx
+                while (y <= size.height) {
+                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5f)
+                    y += gridStepPx
+                }
+            }
+
+            val pxPerMeter = size.width / (2 * halfExtent)
+
+            // Step-reach rings.
+            listOf(1.0, 0.66, 0.33).forEach { factor ->
+                drawCircle(
+                    color = primaryColor.copy(alpha = 0.30f),
+                    radius = (plannerState.mapReachRadiusMeters * factor * pxPerMeter).toFloat(),
+                    center = size.center,
+                    style = Stroke(width = 4f)
+                )
+            }
+            drawCircle(
+                color = primaryColor.copy(alpha = 0.10f),
+                radius = (plannerState.mapReachRadiusMeters * pxPerMeter).toFloat(),
+                center = size.center
+            )
+
+            // Active route: dashed straight line origin -> destination.
+            if (route != null) {
+                val start = latLngToOffset(route.origin)
+                val end = latLngToOffset(route.destination)
+                drawLine(
+                    color = routeColor,
+                    start = start,
+                    end = end,
+                    strokeWidth = 10f
+                )
+                drawCircle(color = routeColor, radius = 16f, center = end)
+                drawCircle(color = surfaceColor, radius = 8f, center = end)
+            }
+
+            // Origin dot.
+            drawCircle(color = primaryColor, radius = 18f, center = size.center)
+            drawCircle(color = surfaceColor, radius = 9f, center = size.center)
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(surfaceColor.copy(alpha = 0.88f))
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = "Offline reach view",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Tap to route • Long-press to move start",
+                style = MaterialTheme.typography.labelSmall,
+                color = labelColor
+            )
+        }
+
+        Text(
+            text = "No Maps API key in this build. Distances are straight-line " +
+                "estimates; add MAPS_API_KEY for Google map tiles and street routing.",
+            style = MaterialTheme.typography.labelSmall,
+            color = labelColor,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(10.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(surfaceColor.copy(alpha = 0.9f))
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        )
     }
 }
 

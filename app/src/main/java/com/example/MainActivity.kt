@@ -63,8 +63,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.remote.RoutesApiService
+import com.example.data.repository.LocalStrideRepository
 import com.example.data.repository.MapsGroundingRepository
 import com.example.data.repository.StrideRepository
+import com.example.data.repository.StrideStore
 import com.example.security.configureAppCheck
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOut
@@ -85,8 +87,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Configure Firebase App Check before setContent, ViewModels, or Firebase calls
-        configureAppCheck(this, intent)
+        // Configure Firebase App Check before setContent, ViewModels, or Firebase calls.
+        // Standalone builds have no Firebase project, so skip it entirely there.
+        if (BuildConfig.FIREBASE_CONFIGURED) {
+            configureAppCheck(this, intent)
+        }
 
         setContent {
             StrideMapTheme {
@@ -112,8 +117,21 @@ private enum class StrideTab(
     CHARTS("Charts", Icons.Filled.BarChart, Icons.Outlined.BarChart, "nav_tab_charts")
 }
 
+private const val GUEST_USER_ID = "guest"
+
 @Composable
 fun AppNavigation() {
+    // Standalone builds (no google-services.json) have no Firebase project to talk to,
+    // so they run straight into an on-device, no-account mode.
+    if (!BuildConfig.FIREBASE_CONFIGURED) {
+        AuthenticatedStrideApp(
+            currentUserId = GUEST_USER_ID,
+            userDisplayName = "Guest (offline)",
+            isGuest = true
+        )
+        return
+    }
+
     val auth = remember { Firebase.auth }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
 
@@ -142,7 +160,8 @@ fun AppNavigation() {
 @Composable
 private fun AuthenticatedStrideApp(
     currentUserId: String,
-    userDisplayName: String
+    userDisplayName: String,
+    isGuest: Boolean = false
 ) {
     val viewModel: StrideViewModel = viewModel(
         key = currentUserId,
@@ -151,10 +170,14 @@ private fun AuthenticatedStrideApp(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val store: StrideStore = if (BuildConfig.FIREBASE_CONFIGURED) {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    StrideRepository(FirebaseFirestore.getInstance(databaseId))
+                } else {
+                    LocalStrideRepository(app)
+                }
                 StrideViewModel(
-                    repository = StrideRepository(db),
+                    repository = store,
                     groundingRepository = MapsGroundingRepository(),
                     routesApiService = RoutesApiService.create(),
                     currentUserId = currentUserId
@@ -250,8 +273,9 @@ private fun AuthenticatedStrideApp(
                                     },
                                     onClick = {
                                         showAccountMenu = false
-                                        signOut(credentialManager, scope)
+                                        if (!isGuest) signOut(credentialManager, scope)
                                     },
+                                    enabled = !isGuest,
                                     modifier = Modifier.testTag("sign_out_menu_item")
                                 )
                             }

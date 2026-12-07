@@ -71,6 +71,13 @@ android {
     ?: ""
   defaultConfig {
     buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${googleWebClientId.replace("\"", "")}\"")
+    // google-services.json ships the Firebase (Google services) configuration. When it is
+    // absent, the app runs in a fully offline "guest" mode instead of requiring sign-in.
+    buildConfigField(
+      "boolean",
+      "FIREBASE_CONFIGURED",
+      rootProject.file("google-services.json").exists().toString()
+    )
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
