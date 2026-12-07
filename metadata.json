@@ -1,0 +1,6 @@
+{
+  "name": "StrideMap",
+  "description": "Convert step goals into real-world Google Maps walking routes and track daily progress with historical charts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

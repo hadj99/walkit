@@ -1,0 +1,78 @@
+{
+  "entities": {
+    "UserStrideProfile": {
+      "title": "UserStrideProfile",
+      "description": "User-configured step goal, stride calibration, and display preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated user UID." },
+        "dailyStepGoal": { "type": "integer", "description": "Target daily steps (1000..100000)." },
+        "strideLengthCm": { "type": "number", "description": "User stride length in centimeters (30..150)." },
+        "preferredUnit": { "type": "string", "enum": ["KM", "MILES"], "description": "Distance display unit." },
+        "roundTripDefault": { "type": "boolean", "description": "Whether step reach maps out-and-back by default." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "dailyStepGoal", "strideLengthCm", "preferredUnit", "roundTripDefault", "createdAt", "updatedAt"]
+    },
+    "DailyProgress": {
+      "title": "DailyProgress",
+      "description": "Daily step count, distance walked, calories, and optional note keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated owner UID." },
+        "dateKey": { "type": "string", "description": "ISO date key YYYY-MM-DD." },
+        "steps": { "type": "integer", "description": "Total steps logged for this date." },
+        "goalSteps": { "type": "integer", "description": "Step goal active on this date." },
+        "distanceMeters": { "type": "number", "description": "Calculated or logged walking distance in meters." },
+        "caloriesBurned": { "type": "integer", "description": "Estimated calories burned." },
+        "activeMinutes": { "type": "integer", "description": "Estimated active walking minutes." },
+        "note": { "type": "string", "description": "Optional journal note for the day." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "dateKey", "steps", "goalSteps", "distanceMeters", "caloriesBurned", "activeMinutes", "createdAt", "updatedAt"]
+    },
+    "SavedWalkRoute": {
+      "title": "SavedWalkRoute",
+      "description": "Saved Google Maps walking route matched to a step goal.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated owner UID." },
+        "title": { "type": "string", "description": "Route display title." },
+        "destinationName": { "type": "string", "description": "Destination landmark or place name." },
+        "targetSteps": { "type": "integer", "description": "Estimated or target steps for the route." },
+        "routeDistanceMeters": { "type": "number", "description": "Total walking distance in meters." },
+        "estimatedDurationMinutes": { "type": "integer", "description": "Estimated walking duration in minutes." },
+        "originLat": { "type": "number", "description": "Origin latitude." },
+        "originLng": { "type": "number", "description": "Origin longitude." },
+        "destLat": { "type": "number", "description": "Destination latitude." },
+        "destLng": { "type": "number", "description": "Destination longitude." },
+        "roundTrip": { "type": "boolean", "description": "Whether route includes return walk." },
+        "completed": { "type": "boolean", "description": "Whether the user marked this walk completed." },
+        "placeUri": { "type": "string", "description": "Optional Google Maps URI for grounded destination." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId", "title", "destinationName", "targetSteps", "routeDistanceMeters",
+        "estimatedDurationMinutes", "originLat", "originLng", "destLat", "destLng",
+        "roundTrip", "completed", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserStrideProfile" },
+      "description": "Per-user stride calibration and daily step goal settings."
+    },
+    "/users/{userId}/dailyProgress/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyProgress" },
+      "description": "Daily step and distance logs for historical progress tracking and charts."
+    },
+    "/users/{userId}/walkRoutes/{routeId}": {
+      "schema": { "$ref": "#/entities/SavedWalkRoute" },
+      "description": "Saved real-world Google Maps walking routes."
+    }
+  }
+}

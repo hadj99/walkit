@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-stridema-88b1fe4b-62f8-4a9e-8d7e-6b9f358df68f</string>
+    <string name="recaptcha_site_key" translatable="false">6Lfg4kEuAAAAAOaoLd9veGbLbBlgP4qUNZE9ssBG</string>
+</resources>
