@@ -153,7 +153,7 @@ class StrideRepository(
         steps: Long,
         goalSteps: Long,
         strideLengthCm: Double,
-        note: String? = null
+        note: String?
     ): Result<Unit> {
         val path = "users/$userId/dailyProgress/$dateKey"
         return try {

@@ -659,20 +659,21 @@ private fun RoutingFallbackCanvas(
             }
 
             val pxPerMeter = size.width / (2 * halfExtent)
+            val centre = Offset(size.width / 2f, size.height / 2f)
 
             // Step-reach rings.
             listOf(1.0, 0.66, 0.33).forEach { factor ->
                 drawCircle(
                     color = primaryColor.copy(alpha = 0.30f),
                     radius = (plannerState.mapReachRadiusMeters * factor * pxPerMeter).toFloat(),
-                    center = size.center,
+                    center = centre,
                     style = Stroke(width = 4f)
                 )
             }
             drawCircle(
                 color = primaryColor.copy(alpha = 0.10f),
                 radius = (plannerState.mapReachRadiusMeters * pxPerMeter).toFloat(),
-                center = size.center
+                center = centre
             )
 
             // Active route: dashed straight line origin -> destination.
@@ -690,8 +691,8 @@ private fun RoutingFallbackCanvas(
             }
 
             // Origin dot.
-            drawCircle(color = primaryColor, radius = 18f, center = size.center)
-            drawCircle(color = surfaceColor, radius = 9f, center = size.center)
+            drawCircle(color = primaryColor, radius = 18f, center = centre)
+            drawCircle(color = surfaceColor, radius = 9f, center = centre)
         }
 
         Column(

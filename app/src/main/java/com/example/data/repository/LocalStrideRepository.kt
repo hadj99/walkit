@@ -60,7 +60,7 @@ class LocalStrideRepository(context: Context) : StrideStore {
         steps: Long,
         goalSteps: Long,
         strideLengthCm: Double,
-        note: String? = null
+        note: String?
     ): Result<Unit> = runCatching {
         require(Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(dateKey)) {
             "Invalid dateKey format: $dateKey"
