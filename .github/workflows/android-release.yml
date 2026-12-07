@@ -147,6 +147,42 @@ jobs:
           cp "$APK" out/stride-map.apk
           ls -lh out/
 
+      - name: Verify APK
+        if: success()
+        run: |
+          BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | tail -1)
+          {
+            echo "### APK verification"
+            echo '```'
+            "$BT/aapt2" dump badging out/stride-map.apk 2>/dev/null \
+              | grep -E "^package:|^sdkVersion|^targetSdkVersion|^application-label:|^launchable-activity" || true
+            unzip -l out/stride-map.apk | grep -E "classes.*\\.dex|AndroidManifest.xml" | awk '{print $4}'
+            "$BT/apksigner" verify --print-certs out/stride-map.apk 2>/dev/null \
+              | grep -E "Signer #1 certificate DN|SHA-256" | head -2 || true
+            echo '```'
+          } | tee verify.md
+
+      - name: Generate release notes
+        if: success()
+        run: |
+          {
+            echo "Installable **StrideMap** APK for Android 7.0+ (minSdk 24)."
+            echo
+            echo "**Install on your phone**"
+            echo
+            echo "1. Download \`stride-map.apk\` below on your Android phone."
+            echo "2. Open it from Downloads / your browser notification."
+            echo "3. Allow \"Install unknown apps\" for your browser or file manager if asked."
+            echo "4. Tap Install, then launch **StrideMap**."
+            echo
+            echo "This build has no Firebase project attached, so it runs in offline"
+            echo "guest mode: step goals, route planning, daily logs, saved routes and"
+            echo "charts are stored on the device. Street-level Google map tiles and"
+            echo "AI destination suggestions need a Maps API key / Firebase config."
+            echo
+            cat verify.md
+          } > out/release-notes.md
+
       - name: Upload APK artifact
         if: success()
         uses: actions/upload-artifact@v4
@@ -166,17 +202,6 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.name }}-b${{ github.run_number }}
           name: StrideMap v${{ steps.ver.outputs.name }} (build ${{ github.run_number }})
-          body: |
-            Installable **StrideMap** APK for Android 7.0+ (minSdk 24).
-
-            **Install on your phone**
-
-            1. Download `stride-map.apk` below on the Android phone.
-            2. Open it from Downloads / your browser's notification.
-            3. Allow "Install unknown apps" for your browser/file manager if asked.
-            4. Tap Install, then launch **StrideMap**.
-
-            Note: Google sign-in/sync need the app's Firebase project configured in
-            the build, and street-level routing needs a Maps API key.
+          body_path: out/release-notes.md
           files: out/stride-map.apk
           fail_on_unmatched_files: true
